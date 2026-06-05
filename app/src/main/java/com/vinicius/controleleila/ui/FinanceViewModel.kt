@@ -15,23 +15,31 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     val cards = dao.getAllCards().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val userProfiles = dao.getAllProfiles().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val expenses = dao.getAllExpenses().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val investments = dao.getAllInvestments().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val monthlyExpenses = expenses.map { list ->
-        val calendar = Calendar.getInstance()
-        val currentMonth = calendar.get(Calendar.MONTH)
-        val currentYear = calendar.get(Calendar.YEAR)
-        
-        list.filter {
-            val expenseCal = Calendar.getInstance().apply { timeInMillis = it.date }
-            expenseCal.get(Calendar.MONTH) == currentMonth && expenseCal.get(Calendar.YEAR) == currentYear
+    private val _selectedMonth = MutableStateFlow(Calendar.getInstance().get(Calendar.MONTH))
+    val selectedMonth = _selectedMonth.asStateFlow()
+
+    private val _selectedYear = MutableStateFlow(Calendar.getInstance().get(Calendar.YEAR))
+    val selectedYear = _selectedYear.asStateFlow()
+
+    fun setSelectedMonth(month: Int) { _selectedMonth.value = month }
+    fun setSelectedYear(year: Int) { _selectedYear.value = year }
+
+    val monthlyExpenses = combine(expenses, _selectedMonth, _selectedYear) { list, month, year ->
+        list.filter { expense ->
+            val expenseCal = Calendar.getInstance().apply { timeInMillis = expense.date }
+            val expenseMonth = expenseCal.get(Calendar.MONTH)
+            val expenseYear = expenseCal.get(Calendar.YEAR)
+
+            if (expense.type == ExpenseType.FIXED) {
+                expenseYear == year && month >= expenseMonth
+            } else {
+                expenseYear == year && expenseMonth == month
+            }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val totalSpentThisMonth = monthlyExpenses.map { list ->
-        list.sumOf { it.amount }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
-
-    // Expanded Summary logic to handle multiple profiles
     val financialSummary = combine(userProfiles, monthlyExpenses) { profiles, currentMonthExpenses ->
         if (profiles.isEmpty()) return@combine null
         
@@ -43,9 +51,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             val userExpenses = currentMonthExpenses.filter { it.userId == profile.id }
             val spent = userExpenses.sumOf { it.amount }
             val recommendedSavings = profile.salary * 0.20
-            val fixedExpenses = userExpenses.filter { it.type == ExpenseType.FIXED }.sumOf { it.amount }
             
-            // Calculate "Safe to Spend" for this individual
             val individualSafeToSpend = profile.salary - recommendedSavings - spent
             
             UserSummary(
@@ -65,12 +71,37 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    // Data for the chart: total spent per month for the last 6 months
-    val chartData = expenses.map { list ->
-        val calendar = Calendar.getInstance()
-        val data = mutableMapOf<Int, Double>()
+    val financialTips = combine(financialSummary, monthlyExpenses) { summary, currentMonthExpenses ->
+        if (summary == null) return@combine emptyList<String>()
         
-        // Initialize last 6 months
+        val tips = mutableListOf<String>()
+        
+        if (summary.isOverBudget) {
+            tips.add("⚠️ Atenção: Seus gastos superaram o limite recomendado (80% da renda). Tente reduzir gastos variáveis.")
+        } else {
+            val usagePercent = if (summary.totalIncome > 0) (summary.totalSpent / summary.totalIncome * 100).toInt() else 0
+            tips.add("✅ Bom trabalho! Você utilizou $usagePercent% da renda total planejada.")
+        }
+
+        val largestVariable = currentMonthExpenses
+            .filter { it.type != ExpenseType.FIXED }
+            .maxByOrNull { it.amount }
+            
+        if (largestVariable != null && largestVariable.amount > (summary.totalIncome * 0.1)) {
+            tips.add("💸 Notamos um gasto alto com \"${largestVariable.description}\" (R$ ${"%.2f".format(largestVariable.amount)}). Tente reavaliar essa despesa.")
+        }
+
+        summary.individualSummaries.maxByOrNull { it.totalSpent }?.let { maxSpender ->
+            if (maxSpender.totalSpent > summary.totalSpent * 0.6 && summary.individualSummaries.size > 1) {
+                tips.add("💡 ${maxSpender.userName} concentrou a maior parte das despesas deste mês.")
+            }
+        }
+
+        tips
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val chartData = expenses.map { list ->
+        val data = mutableMapOf<Int, Double>()
         for (i in 0..5) {
             val cal = Calendar.getInstance()
             cal.add(Calendar.MONTH, -i)
@@ -78,17 +109,59 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             data[monthKey] = 0.0
         }
         
-        list.forEach { expense ->
-            val expenseCal = Calendar.getInstance().apply { timeInMillis = expense.date }
-            val monthKey = expenseCal.get(Calendar.YEAR) * 100 + expenseCal.get(Calendar.MONTH)
-            if (data.containsKey(monthKey)) {
-                data[monthKey] = data[monthKey]!! + expense.amount
+        data.keys.forEach { monthKey ->
+            val year = monthKey / 100
+            val month = monthKey % 100
+            
+            data[monthKey] = list.sumOf { expense ->
+                val expenseCal = Calendar.getInstance().apply { timeInMillis = expense.date }
+                val expenseMonth = expenseCal.get(Calendar.MONTH)
+                val expenseYear = expenseCal.get(Calendar.YEAR)
+                
+                if (expense.type == ExpenseType.FIXED) {
+                    if (expenseYear == year && month >= expenseMonth) expense.amount else 0.0
+                } else {
+                    if (expenseYear == year && expenseMonth == month) expense.amount else 0.0
+                }
             }
         }
-        
-        // Return values sorted by month (oldest first)
         data.toSortedMap().values.toList()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Investment logics
+    val investmentStats = investments.map { list ->
+        if (list.isEmpty()) return@map null
+        
+        val totalInvested = list.sumOf { it.amount }
+        // CDI rate: ~11.15% per year -> ~0.88% per month
+        val baseMonthlyCDI = 0.0088 
+        
+        val totalYield = list.sumOf { inv ->
+            val monthlyRate = baseMonthlyCDI * (inv.cdbPercentage / 100.0)
+            val months = ((System.currentTimeMillis() - inv.date) / (1000L * 60 * 60 * 24 * 30)).toDouble()
+            if (months > 0) {
+                inv.amount * (Math.pow(1 + monthlyRate, months) - 1)
+            } else 0.0
+        }
+
+        InvestmentSummary(
+            totalAmount = totalInvested,
+            totalYield = totalYield,
+            currentBalance = totalInvested + totalYield
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun addInvestment(amount: Double, userId: Long, cdbPercentage: Double = 100.0, date: Long = System.currentTimeMillis()) {
+        viewModelScope.launch {
+            dao.insertInvestment(Investment(amount = amount, userId = userId, date = date, cdbPercentage = cdbPercentage))
+        }
+    }
+
+    fun deleteInvestment(investment: Investment) {
+        viewModelScope.launch {
+            dao.deleteInvestment(investment)
+        }
+    }
 
     fun addCard(name: String, bank: String, paymentDay: Int, ownerId: Long) {
         viewModelScope.launch {
@@ -114,12 +187,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun addExpense(description: String, amount: Double, type: ExpenseType, cardId: Long? = null, installments: Int = 1, userId: Long? = null) {
+    fun addExpense(description: String, amount: Double, type: ExpenseType, cardId: Long? = null, installments: Int = 1, userId: Long? = null, date: Long = System.currentTimeMillis()) {
         viewModelScope.launch {
-            val date = System.currentTimeMillis()
             if (type == ExpenseType.CREDIT && installments > 1) {
                 for (i in 1..installments) {
-                    val cal = Calendar.getInstance()
+                    val cal = Calendar.getInstance().apply { timeInMillis = date }
                     cal.add(Calendar.MONTH, i - 1)
                     dao.insertExpense(Expense(
                         description = "$description ($i/$installments)",
@@ -144,11 +216,21 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             }
         }
     }
+
+    fun updateExpense(expense: Expense) {
+        viewModelScope.launch {
+            dao.insertExpense(expense)
+        }
+    }
     
     fun deleteExpense(expense: Expense) {
         viewModelScope.launch {
             dao.deleteExpense(expense)
         }
+    }
+
+    fun getExpenseById(id: Long): Expense? {
+        return expenses.value.find { it.id == id }
     }
 
     data class UserSummary(
@@ -164,5 +246,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         val recommendedSavings: Double,
         val individualSummaries: List<UserSummary>,
         val isOverBudget: Boolean
+    )
+
+    data class InvestmentSummary(
+        val totalAmount: Double,
+        val totalYield: Double,
+        val currentBalance: Double
     )
 }

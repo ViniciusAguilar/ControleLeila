@@ -2,48 +2,77 @@ package com.vinicius.controleleila.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavController
+import com.vinicius.controleleila.data.local.entity.Expense
 import com.vinicius.controleleila.data.local.entity.ExpenseType
-import com.vinicius.controleleila.data.local.entity.UserProfile
 import com.vinicius.controleleila.ui.FinanceViewModel
 import kotlinx.coroutines.launch
+import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddExpenseScreen(viewModel: FinanceViewModel) {
+fun AddExpenseScreen(viewModel: FinanceViewModel, navController: NavController, expenseId: Long? = null) {
     var description by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf(ExpenseType.DEBIT) }
     var installments by remember { mutableStateOf("1") }
     var selectedCardId by remember { mutableStateOf<Long?>(null) }
     var selectedUserId by remember { mutableStateOf<Long?>(null) }
+    var date by remember { mutableLongStateOf(System.currentTimeMillis()) }
     
     var userExpanded by remember { mutableStateOf(false) }
-    
+    val editingExpense = remember(expenseId) { expenseId?.let { viewModel.getExpenseById(it) } }
+
     val cards by viewModel.cards.collectAsState()
     val profiles by viewModel.userProfiles.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    // Seleciona o primeiro cartão automaticamente se nenhum estiver selecionado
-    LaunchedEffect(cards) {
-        if (selectedCardId == null && cards.isNotEmpty()) {
-            selectedCardId = cards.first().id
+    // Pre-fill if editing
+    LaunchedEffect(editingExpense) {
+        editingExpense?.let {
+            description = it.description
+            amount = it.amount.toString()
+            selectedType = it.type
+            selectedCardId = it.cardId
+            selectedUserId = it.userId
+            installments = it.totalInstallments.toString()
+            date = it.date
         }
     }
-    
-    LaunchedEffect(profiles) {
-        if (selectedUserId == null && profiles.isNotEmpty()) {
-            selectedUserId = profiles.first().id
+
+    // Default selections
+    LaunchedEffect(cards, profiles, editingExpense) {
+        if (editingExpense == null) {
+            if (selectedUserId == null && profiles.isNotEmpty()) {
+                selectedUserId = profiles.first().id
+            }
+            if (selectedCardId == null && cards.isNotEmpty()) {
+                selectedCardId = cards.find { it.ownerId == selectedUserId }?.id ?: cards.first().id
+            }
         }
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        floatingActionButton = {
+            // Botão flutuante movido mais para cima para não sobrepor o botão de salvar
+            ExtendedFloatingActionButton(
+                onClick = { navController.navigate(Screen.Investments.route) },
+                icon = { Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null) },
+                text = { Text("Rendimentos") },
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.padding(bottom = 70.dp) 
+            )
+        }
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -52,7 +81,11 @@ fun AddExpenseScreen(viewModel: FinanceViewModel) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("Novo Gasto", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                if (editingExpense == null) "Novo Gasto" else "Editar Gasto", 
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
 
             OutlinedTextField(
                 value = description,
@@ -71,7 +104,7 @@ fun AddExpenseScreen(viewModel: FinanceViewModel) {
                 shape = MaterialTheme.shapes.medium
             )
 
-            // Selector for Person (Who spent)
+            // Selector for Person
             ExposedDropdownMenuBox(
                 expanded = userExpanded,
                 onExpandedChange = { userExpanded = !userExpanded },
@@ -79,12 +112,12 @@ fun AddExpenseScreen(viewModel: FinanceViewModel) {
             ) {
                 val currentProfile = profiles.find { it.id == selectedUserId }
                 OutlinedTextField(
-                    value = currentProfile?.name ?: "Quem gastou?",
+                    value = currentProfile?.name ?: "Selecione o responsável",
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("Responsável pelo Gasto") },
+                    label = { Text("Responsável") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = userExpanded) },
-                    modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     shape = MaterialTheme.shapes.medium
                 )
 
@@ -104,7 +137,7 @@ fun AddExpenseScreen(viewModel: FinanceViewModel) {
                 }
             }
 
-            Text("Tipo de Gasto")
+            Text("Tipo de Gasto", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExpenseType.entries.forEach { type ->
                     FilterChip(
@@ -120,47 +153,41 @@ fun AddExpenseScreen(viewModel: FinanceViewModel) {
             }
 
             if (selectedType == ExpenseType.CREDIT) {
-                Text("Cartão")
-                if (cards.isEmpty()) {
-                    Text(
-                        "Nenhum cartão cadastrado!",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                } else {
-                    val filteredCards = cards.filter { it.ownerId == selectedUserId }
-                    if (filteredCards.isEmpty()) {
-                        Text(
-                            "Este titular não possui cartões!",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    } else {
-                        val selectedIndex = filteredCards.indexOfFirst { it.id == selectedCardId }.coerceAtLeast(0)
-                        ScrollableTabRow(
-                            selectedTabIndex = selectedIndex,
-                            edgePadding = 0.dp
-                        ) {
-                            filteredCards.forEach { card ->
-                                Tab(
-                                    selected = selectedCardId == card.id,
-                                    onClick = { selectedCardId = card.id },
-                                    text = { Text(card.name) }
-                                )
-                            }
+                val filteredCards = cards.filter { it.ownerId == selectedUserId }
+                if (filteredCards.isNotEmpty()) {
+                    Text("Cartão", style = MaterialTheme.typography.titleSmall)
+                    val selectedIndex = filteredCards.indexOfFirst { it.id == selectedCardId }.coerceAtLeast(0)
+                    if (selectedCardId == null) selectedCardId = filteredCards.first().id
+                    
+                    ScrollableTabRow(
+                        selectedTabIndex = selectedIndex,
+                        edgePadding = 0.dp,
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        divider = {}
+                    ) {
+                        filteredCards.forEach { card ->
+                            Tab(
+                                selected = selectedCardId == card.id,
+                                onClick = { selectedCardId = card.id },
+                                text = { Text(card.name) }
+                            )
                         }
                     }
                 }
 
-                OutlinedTextField(
-                    value = installments,
-                    onValueChange = { installments = it },
-                    label = { Text("Parcelas") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium
-                )
+                if (editingExpense == null) {
+                    OutlinedTextField(
+                        value = installments,
+                        onValueChange = { installments = it },
+                        label = { Text("Número de Parcelas") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium
+                    )
+                }
             }
+
+            Spacer(modifier = Modifier.weight(1f))
 
             Button(
                 onClick = {
@@ -168,39 +195,32 @@ fun AddExpenseScreen(viewModel: FinanceViewModel) {
                         scope.launch { snackbarHostState.showSnackbar("Cadastre uma pessoa primeiro.") }
                         return@Button
                     }
-                    
-                    if (selectedType == ExpenseType.CREDIT && (cards.isEmpty() || selectedCardId == null)) {
-                        scope.launch {
-                            snackbarHostState.showSnackbar(
-                                message = "Por favor, selecione um cartão válido.",
-                                actionLabel = "OK"
-                            )
-                        }
-                        return@Button
-                    }
-
                     if (description.isBlank() || amount.isBlank()) {
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Preencha a descrição e o valor.")
-                        }
+                        scope.launch { snackbarHostState.showSnackbar("Preencha a descrição e o valor.") }
                         return@Button
                     }
 
                     val amt = amount.toDoubleOrNull() ?: 0.0
-                    val inst = installments.toIntOrNull() ?: 1
-                    viewModel.addExpense(description, amt, selectedType, selectedCardId, inst, selectedUserId)
                     
-                    // Limpar campos
-                    description = ""
-                    amount = ""
-                    scope.launch {
-                        snackbarHostState.showSnackbar("Gasto salvo com sucesso!")
+                    if (editingExpense == null) {
+                        val inst = installments.toIntOrNull() ?: 1
+                        viewModel.addExpense(description, amt, selectedType, selectedCardId, inst, selectedUserId)
+                    } else {
+                        viewModel.updateExpense(editingExpense.copy(
+                            description = description,
+                            amount = amt,
+                            type = selectedType,
+                            cardId = selectedCardId,
+                            userId = selectedUserId
+                        ))
                     }
+                    
+                    navController.navigateUp()
                 },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = MaterialTheme.shapes.medium
             ) {
-                Text("Salvar Gasto")
+                Text(if (editingExpense == null) "Salvar Gasto" else "Atualizar Gasto")
             }
         }
     }

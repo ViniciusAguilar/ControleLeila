@@ -47,3 +47,12 @@ data class Expense(
     val totalInstallments: Int = 1,
     val currentInstallment: Int = 1
 )
+
+@Entity(tableName = "investments")
+data class Investment(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val amount: Double,
+    val date: Long,
+    val userId: Long,
+    val cdbPercentage: Double = 100.0 // Percentage of CDI
+)

@@ -35,4 +35,14 @@ interface FinanceDao {
     
     @Delete
     suspend fun deleteExpense(expense: Expense)
+
+    // Investments
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertInvestment(investment: Investment)
+
+    @Query("SELECT * FROM investments ORDER BY date DESC")
+    fun getAllInvestments(): Flow<List<Investment>>
+
+    @Delete
+    suspend fun deleteInvestment(investment: Investment)
 }
