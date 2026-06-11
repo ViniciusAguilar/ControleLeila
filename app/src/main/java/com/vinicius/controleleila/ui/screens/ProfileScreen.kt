@@ -28,7 +28,7 @@ fun ProfileScreen(viewModel: FinanceViewModel) {
     LaunchedEffect(editingProfile) {
         editingProfile?.let {
             name = it.name
-            salary = it.salary.toString()
+            salary = it.salary.toString().replace(".", ",")
         }
     }
 
@@ -70,7 +70,8 @@ fun ProfileScreen(viewModel: FinanceViewModel) {
                         label = { Text("Salário Mensal (R$)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium
+                        shape = MaterialTheme.shapes.medium,
+                        placeholder = { Text("0,00") }
                     )
 
                     Row(
@@ -94,7 +95,8 @@ fun ProfileScreen(viewModel: FinanceViewModel) {
                         Button(
                             onClick = {
                                 if (name.isNotBlank() && salary.isNotBlank()) {
-                                    val sal = salary.toDoubleOrNull() ?: 0.0
+                                    // Suporte a vírgula
+                                    val sal = salary.replace(",", ".").toDoubleOrNull() ?: 0.0
                                     val profileToSave = editingProfile?.copy(name = name, salary = sal)
                                         ?: UserProfile(name = name, salary = sal)
                                     

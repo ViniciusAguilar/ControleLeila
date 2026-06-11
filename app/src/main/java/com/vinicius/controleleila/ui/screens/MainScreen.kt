@@ -18,7 +18,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.vinicius.controleleila.ui.FinanceViewModel
-
+import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 sealed class Screen(val route: String, val icon: @Composable () -> Unit, val label: String) {
     object Dashboard : Screen("dashboard", { Icon(Icons.Default.Home, null) }, "Início")
     object Expenses : Screen("expenses", { Icon(Icons.Default.List, null) }, "Gastos")
@@ -26,6 +28,19 @@ sealed class Screen(val route: String, val icon: @Composable () -> Unit, val lab
     object Investments : Screen("investments", { Icon(Icons.AutoMirrored.Filled.TrendingUp, null) }, "Rendimentos")
     object Cards : Screen("cards", { Icon(Icons.Default.CreditCard, null) }, "Cartões")
     object Profile : Screen("profile", { Icon(Icons.Default.Person, null) }, "Perfil")
+
+    object Bills : Screen("bills", { Icon(Icons.Default.Receipt, null) }, "Contas")
+
+    object More : Screen(
+        "more",
+        { Icon(Icons.Default.MoreHoriz, null) },
+        "Mais"
+    )
+    object CardExpenses : Screen(
+        "card_expenses/{cardId}",
+        { Icon(Icons.Default.CreditCard, null) },
+        "Gastos do Cartão"
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -34,6 +49,52 @@ fun MainScreen(viewModel: FinanceViewModel = viewModel()) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    var showMoreSheet by remember {
+        mutableStateOf(false)
+    }
+    if (showMoreSheet) {
+
+        ModalBottomSheet(
+            onDismissRequest = {
+                showMoreSheet = false
+            }
+        ) {
+
+            ListItem(
+                headlineContent = { Text("🧾 Contas") },
+                modifier = Modifier.clickable {
+                    showMoreSheet = false
+                    navController.navigate(Screen.Bills.route)
+                }
+            )
+
+            ListItem(
+                headlineContent = { Text("💳 Cartões") },
+                modifier = Modifier.clickable {
+                    showMoreSheet = false
+                    navController.navigate(Screen.Cards.route)
+                }
+            )
+
+            ListItem(
+                headlineContent = { Text("📈 Investimentos") },
+                modifier = Modifier.clickable {
+                    showMoreSheet = false
+                    navController.navigate(Screen.Investments.route)
+                }
+            )
+
+            ListItem(
+                headlineContent = { Text("👤 Perfil") },
+                modifier = Modifier.clickable {
+                    showMoreSheet = false
+                    navController.navigate(Screen.Profile.route)
+                }
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -56,14 +117,21 @@ fun MainScreen(viewModel: FinanceViewModel = viewModel()) {
                 tonalElevation = 8.dp
             ) {
                 val items = listOf(
-                    Screen.Dashboard, 
-                    Screen.Expenses, 
+                    Screen.Dashboard,
+                    Screen.Expenses,
                     Screen.AddExpense,
-                    Screen.Cards, 
-                    Screen.Profile
+                    Screen.More
                 )
                 items.forEach { screen ->
-                    val selected = currentDestination?.route?.startsWith(screen.route) == true
+                    val selected = when (screen) {
+                        Screen.More -> currentDestination?.route in listOf(
+                            Screen.Bills.route,
+                            Screen.Cards.route,
+                            Screen.Investments.route,
+                            Screen.Profile.route
+                        )
+                        else -> currentDestination?.route?.startsWith(screen.route) == true
+                    }
                     NavigationBarItem(
                         icon = screen.icon,
                         label = { Text(screen.label) },
@@ -74,12 +142,13 @@ fun MainScreen(viewModel: FinanceViewModel = viewModel()) {
                             indicatorColor = MaterialTheme.colorScheme.surface
                         ),
                         onClick = {
-                            navController.navigate(screen.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                            if (screen == Screen.More) {
+                                showMoreSheet = true
+                            } else {
+                                navController.navigate(screen.route) {
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
                             }
                         }
                     )
@@ -92,10 +161,18 @@ fun MainScreen(viewModel: FinanceViewModel = viewModel()) {
             startDestination = Screen.Dashboard.route,
             modifier = Modifier.padding(innerPadding)
         ) {
-            composable(Screen.Dashboard.route) { DashboardScreen(viewModel) }
+            composable(Screen.Dashboard.route) {
+                DashboardScreen(viewModel, navController)
+            }
             composable(Screen.Expenses.route) { ExpensesScreen(viewModel, navController) }
             composable(Screen.Investments.route) { InvestmentsScreen(viewModel, navController) }
-            
+            composable(
+                route = "card_expenses/{cardId}",
+                arguments = listOf(navArgument("cardId") { type = NavType.LongType })
+            ) { backStackEntry ->
+                val cardId = backStackEntry.arguments?.getLong("cardId") ?: 0L
+                CardExpensesScreen(viewModel, navController, cardId)
+            }
             // Rota de adicionar gastos corrigida para aceitar ID opcional corretamente
             composable(
                 route = Screen.AddExpense.route + "?expenseId={expenseId}",
@@ -113,6 +190,9 @@ fun MainScreen(viewModel: FinanceViewModel = viewModel()) {
 
             composable(Screen.Cards.route) { CardsScreen(viewModel) }
             composable(Screen.Profile.route) { ProfileScreen(viewModel) }
+            composable(Screen.Bills.route) {
+                BillsScreen(viewModel)
+            }
         }
     }
 }

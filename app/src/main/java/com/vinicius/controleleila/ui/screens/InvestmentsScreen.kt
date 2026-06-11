@@ -67,7 +67,6 @@ fun InvestmentsScreen(viewModel: FinanceViewModel, navController: NavController)
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
-                    // Corrigido: Botão agora volta para a tela anterior corretamente
                     TextButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
@@ -76,7 +75,6 @@ fun InvestmentsScreen(viewModel: FinanceViewModel, navController: NavController)
                 }
             }
 
-            // Stats Card
             stats?.let { s ->
                 item {
                     Card(
@@ -107,7 +105,6 @@ fun InvestmentsScreen(viewModel: FinanceViewModel, navController: NavController)
                 }
             }
 
-            // Add Investment Form
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -147,7 +144,8 @@ fun InvestmentsScreen(viewModel: FinanceViewModel, navController: NavController)
                             onValueChange = { amount = it },
                             label = { Text("Quanto você guardou? (R$)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("0,00") }
                         )
 
                         OutlinedTextField(
@@ -164,8 +162,9 @@ fun InvestmentsScreen(viewModel: FinanceViewModel, navController: NavController)
                                     scope.launch { snackbarHostState.showSnackbar("Preencha o valor e selecione a pessoa.") }
                                     return@Button
                                 }
-                                val amt = amount.toDoubleOrNull() ?: 0.0
-                                val cdb = cdbPercentage.toDoubleOrNull() ?: 100.0
+                                // Suporte a vírgula
+                                val amt = amount.replace(",", ".").toDoubleOrNull() ?: 0.0
+                                val cdb = cdbPercentage.replace(",", ".").toDoubleOrNull() ?: 100.0
                                 viewModel.addInvestment(amt, selectedUserId!!, cdb)
                                 amount = ""
                                 scope.launch { snackbarHostState.showSnackbar("Guardado com sucesso!") }
@@ -192,7 +191,6 @@ fun InvestmentsScreen(viewModel: FinanceViewModel, navController: NavController)
                 val owner = profiles.find { it.id == inv.userId }
                 val dateStr = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(inv.date))
                 
-                // Cálculo de rendimento individual para exibição
                 val baseMonthlyCDI = 0.0088 
                 val monthlyRate = baseMonthlyCDI * (inv.cdbPercentage / 100.0)
                 val months = ((System.currentTimeMillis() - inv.date) / (1000L * 60 * 60 * 24 * 30)).toDouble()

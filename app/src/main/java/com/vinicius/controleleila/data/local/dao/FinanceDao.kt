@@ -45,4 +45,25 @@ interface FinanceDao {
 
     @Delete
     suspend fun deleteInvestment(investment: Investment)
+
+    @Update
+    suspend fun updateExpense(expense: Expense)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBill(bill: Bill)
+
+    @Query("SELECT * FROM bills WHERE isActive = 1")
+    fun getActiveBills(): Flow<List<Bill>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBillPayment(payment: BillPayment)
+
+    @Query("SELECT * FROM bill_payments WHERE month = :month AND year = :year")
+    fun getBillPaymentsByMonth(month: Int, year: Int): Flow<List<BillPayment>>
+
+    @Query("SELECT * FROM bill_payments WHERE billId = :billId AND month = :month AND year = :year LIMIT 1")
+    suspend fun getBillPaymentForMonth(billId: Long, month: Int, year: Int): BillPayment?
+
+    @Delete
+    suspend fun deleteBill(bill: Bill)
 }

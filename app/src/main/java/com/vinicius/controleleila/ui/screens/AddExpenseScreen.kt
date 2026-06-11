@@ -1,11 +1,14 @@
 package com.vinicius.controleleila.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -15,6 +18,36 @@ import com.vinicius.controleleila.data.local.entity.ExpenseType
 import com.vinicius.controleleila.ui.FinanceViewModel
 import kotlinx.coroutines.launch
 import java.util.*
+import com.vinicius.controleleila.data.local.entity.ExpenseCategory
+
+import androidx.compose.material.icons.filled.Fastfood
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.LocalPharmacy
+import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Receipt
+import com.vinicius.controleleila.data.local.entity.CardType
+data class CategoryItem(
+    val category: ExpenseCategory,
+    val icon: ImageVector
+)
+
+val categoryList = listOf(
+    CategoryItem(ExpenseCategory.MERCADO, Icons.Default.ShoppingCart),
+    CategoryItem(ExpenseCategory.ALIMENTACAO, Icons.Default.Restaurant),
+    CategoryItem(ExpenseCategory.TRANSPORTE, Icons.Default.DirectionsCar),
+    CategoryItem(ExpenseCategory.FAST_FOOD, Icons.Default.Fastfood),
+    CategoryItem(ExpenseCategory.FARMACIA, Icons.Default.LocalPharmacy),
+    CategoryItem(ExpenseCategory.VESTUARIO, Icons.Default.Checkroom),
+    CategoryItem(ExpenseCategory.ELETRONICOS, Icons.Default.Devices),
+    CategoryItem(ExpenseCategory.LAZER, Icons.Default.SportsEsports),
+    CategoryItem(ExpenseCategory.OUTROS, Icons.Default.Category)
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -22,7 +55,9 @@ fun AddExpenseScreen(viewModel: FinanceViewModel, navController: NavController, 
     var description by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
     var selectedType by remember { mutableStateOf(ExpenseType.DEBIT) }
+    var selectedCategory by remember { mutableStateOf(ExpenseCategory.OUTROS) }
     var installments by remember { mutableStateOf("1") }
+    var startNextMonth by remember { mutableStateOf(false) }
     var selectedCardId by remember { mutableStateOf<Long?>(null) }
     var selectedUserId by remember { mutableStateOf<Long?>(null) }
     var date by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -38,8 +73,9 @@ fun AddExpenseScreen(viewModel: FinanceViewModel, navController: NavController, 
     // Pre-fill if editing
     LaunchedEffect(editingExpense) {
         editingExpense?.let {
+            selectedCategory = it.category
             description = it.description
-            amount = it.amount.toString()
+            amount = it.amount.toString().replace(".", ",")
             selectedType = it.type
             selectedCardId = it.cardId
             selectedUserId = it.userId
@@ -63,7 +99,6 @@ fun AddExpenseScreen(viewModel: FinanceViewModel, navController: NavController, 
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
-            // Botão flutuante movido mais para cima para não sobrepor o botão de salvar
             ExtendedFloatingActionButton(
                 onClick = { navController.navigate(Screen.Investments.route) },
                 icon = { Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null) },
@@ -78,7 +113,8 @@ fun AddExpenseScreen(viewModel: FinanceViewModel, navController: NavController, 
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(16.dp),
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
@@ -101,7 +137,8 @@ fun AddExpenseScreen(viewModel: FinanceViewModel, navController: NavController, 
                 label = { Text("Valor (R$)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium
+                shape = MaterialTheme.shapes.medium,
+                placeholder = { Text("0,00") }
             )
 
             // Selector for Person
@@ -147,18 +184,100 @@ fun AddExpenseScreen(viewModel: FinanceViewModel, navController: NavController, 
                             ExpenseType.FIXED -> "Fixo"
                             ExpenseType.DEBIT -> "Débito"
                             ExpenseType.CREDIT -> "Crédito"
+                            ExpenseType.PIX -> "Pix"
+                            ExpenseType.CASH -> "Dinheiro"
                         }) }
                     )
                 }
             }
+            Text(
+                "Categoria",
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+
+                categoryList.chunked(2).forEach { row ->
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+
+                        row.forEach { item ->
+
+                            ElevatedCard(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(90.dp),
+                                colors = CardDefaults.elevatedCardColors(
+                                    containerColor =
+                                        if (selectedCategory == item.category)
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        else
+                                            MaterialTheme.colorScheme.surface
+                                ),
+                                onClick = {
+                                    selectedCategory = item.category
+                                }
+                            ) {
+
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+
+                                    Icon(
+                                        imageVector = item.icon,
+                                        contentDescription = null,
+                                        tint =
+                                            if (selectedCategory == item.category)
+                                                MaterialTheme.colorScheme.primary
+                                            else
+                                                MaterialTheme.colorScheme.onSurface
+                                    )
+
+                                    Spacer(modifier = Modifier.height(4.dp))
+
+                                    Text(
+                                        text = item.category.displayName,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+
+                        if (row.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
 
             if (selectedType == ExpenseType.CREDIT) {
-                val filteredCards = cards.filter { it.ownerId == selectedUserId }
+                val filteredCards = cards.filter {
+                    it.ownerId == selectedUserId &&
+                            it.type == CardType.CREDIT
+                }
+
+                LaunchedEffect(selectedUserId, selectedType, cards) {
+                    val currentCardIsValid = filteredCards.any { it.id == selectedCardId }
+
+                    if (!currentCardIsValid) {
+                        selectedCardId = filteredCards.firstOrNull()?.id
+                    }
+                }
+
                 if (filteredCards.isNotEmpty()) {
                     Text("Cartão", style = MaterialTheme.typography.titleSmall)
-                    val selectedIndex = filteredCards.indexOfFirst { it.id == selectedCardId }.coerceAtLeast(0)
-                    if (selectedCardId == null) selectedCardId = filteredCards.first().id
-                    
+
+                    val selectedIndex = filteredCards
+                        .indexOfFirst { it.id == selectedCardId }
+                        .coerceAtLeast(0)
+
                     ScrollableTabRow(
                         selectedTabIndex = selectedIndex,
                         edgePadding = 0.dp,
@@ -175,6 +294,9 @@ fun AddExpenseScreen(viewModel: FinanceViewModel, navController: NavController, 
                     }
                 }
 
+
+
+
                 if (editingExpense == null) {
                     OutlinedTextField(
                         value = installments,
@@ -184,10 +306,27 @@ fun AddExpenseScreen(viewModel: FinanceViewModel, navController: NavController, 
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium
                     )
+
+                    // Nova opção para compra à vista no crédito cair no mês seguinte
+                    if (installments == "1") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                        ) {
+                            Checkbox(
+                                checked = startNextMonth,
+                                onCheckedChange = { startNextMonth = it }
+                            )
+                            Text(
+                                text = "Cobrar apenas no próximo mês",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(24.dp))
 
             Button(
                 onClick = {
@@ -200,18 +339,29 @@ fun AddExpenseScreen(viewModel: FinanceViewModel, navController: NavController, 
                         return@Button
                     }
 
-                    val amt = amount.toDoubleOrNull() ?: 0.0
+                    val amt = amount.replace(",", ".").toDoubleOrNull() ?: 0.0
                     
                     if (editingExpense == null) {
                         val inst = installments.toIntOrNull() ?: 1
-                        viewModel.addExpense(description, amt, selectedType, selectedCardId, inst, selectedUserId)
-                    } else {
-                        viewModel.updateExpense(editingExpense.copy(
+                        viewModel.addExpense(
                             description = description,
                             amount = amt,
                             type = selectedType,
-                            cardId = selectedCardId,
+                            category = selectedCategory,
+                            cardId = if (selectedType == ExpenseType.CREDIT) selectedCardId else null,
+                            installments = inst,
+                            userId = selectedUserId,
+                            startNextMonth = startNextMonth
+                        )
+                    } else {
+                        viewModel.updateExpense(editingExpense.copy(
+                            category = selectedCategory,
+                            description = description,
+                            amount = amt,
+                            type = selectedType,
+                            cardId = if (selectedType == ExpenseType.CREDIT) selectedCardId else null,
                             userId = selectedUserId
+
                         ))
                     }
                     
@@ -222,6 +372,9 @@ fun AddExpenseScreen(viewModel: FinanceViewModel, navController: NavController, 
             ) {
                 Text(if (editingExpense == null) "Salvar Gasto" else "Atualizar Gasto")
             }
+            
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
+
 }

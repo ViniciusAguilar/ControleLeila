@@ -23,6 +23,7 @@ import com.vinicius.controleleila.data.local.entity.UserProfile
 import com.vinicius.controleleila.ui.FinanceViewModel
 import java.text.SimpleDateFormat
 import java.util.*
+import com.vinicius.controleleila.data.local.entity.ExpenseCategory
 
 @Composable
 fun ExpensesScreen(viewModel: FinanceViewModel, navController: NavController) {
@@ -30,6 +31,8 @@ fun ExpensesScreen(viewModel: FinanceViewModel, navController: NavController) {
     val profiles by viewModel.userProfiles.collectAsState()
     val selectedMonth by viewModel.selectedMonth.collectAsState()
     val selectedYear by viewModel.selectedYear.collectAsState()
+    val bills by viewModel.monthlyBills.collectAsState()
+    val billPayments by viewModel.billPayments.collectAsState()
 
     val monthName = remember(selectedMonth) {
         val cal = Calendar.getInstance()
@@ -43,6 +46,13 @@ fun ExpensesScreen(viewModel: FinanceViewModel, navController: NavController) {
     val variableExpenses = remember(monthlyExpenses) {
         monthlyExpenses.filter { it.type != ExpenseType.FIXED }
     }
+    val paidBillsTotal = bills.sumOf { bill ->
+        val payment = billPayments.find { it.billId == bill.id }
+        val displayAmount = payment?.customAmount ?: bill.amount
+        if (payment?.isPaid == true) bill.amount else 0.0
+    }
+
+    val monthTotal = monthlyExpenses.sumOf { it.amount } + paidBillsTotal
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         // Month Selector
@@ -81,15 +91,49 @@ fun ExpensesScreen(viewModel: FinanceViewModel, navController: NavController) {
             }
         }
 
-        if (monthlyExpenses.isEmpty()) {
+        if (monthlyExpenses.isEmpty() && bills.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Nenhum gasto neste mês.", style = MaterialTheme.typography.bodyMedium)
+                Text("Nenhum gasto ou conta neste mês.", style = MaterialTheme.typography.bodyMedium)
             }
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
+                if (bills.isNotEmpty()) {
+                    item {
+                        SectionHeader(
+                            title = "Contas do Mês",
+                            amount = bills.sumOf { it.amount }
+                        )
+                    }
+
+                    items(bills) { bill ->
+                        val payment = billPayments.find { it.billId == bill.id }
+
+                        val displayDescription = payment?.customDescription ?: bill.description
+                        val displayAmount = payment?.customAmount ?: bill.amount
+                        val displayDueDay = payment?.customDueDay ?: bill.dueDay
+                        val displayUserId = payment?.customUserId ?: bill.userId
+
+                        BillItem(
+                            description = displayDescription,
+                            amount = displayAmount,
+                            dueDay = displayDueDay,
+                            userId = displayUserId,
+                            isPaid = payment?.isPaid == true,
+                            onTogglePaid = {
+                                viewModel.toggleBillPaid(bill)
+                            },
+                            onDelete = {
+                                viewModel.deleteBill(bill)
+                            },
+                            onEdit = {
+                                navController.navigate(Screen.Bills.route)
+                            }
+                        )
+                    }
+                }
                 if (fixedExpenses.isNotEmpty()) {
                     item {
                         SectionHeader(title = "Gastos Fixos", amount = fixedExpenses.sumOf { it.amount })
@@ -104,8 +148,12 @@ fun ExpensesScreen(viewModel: FinanceViewModel, navController: NavController) {
                             },
                             onDelete = {
                                 viewModel.deleteExpense(expense)
+                            },
+                            onTogglePaid = {
+                                viewModel.toggleExpensePaid(expense)
                             }
                         )
+
                     }
                 }
 
@@ -124,6 +172,9 @@ fun ExpensesScreen(viewModel: FinanceViewModel, navController: NavController) {
                             },
                             onDelete = {
                                 viewModel.deleteExpense(expense)
+                            },
+                            onTogglePaid = {
+                                viewModel.toggleExpensePaid(expense)
                             }
                         )
                     }
@@ -138,7 +189,7 @@ fun ExpensesScreen(viewModel: FinanceViewModel, navController: NavController) {
             ) {
                 Text("Total do Mês:", fontWeight = FontWeight.Bold)
                 Text(
-                    "R$ ${"%.2f".format(monthlyExpenses.sumOf { it.amount })}",
+                    "R$ ${"%.2f".format(monthTotal)}",
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
                     fontSize = 18.sp
@@ -170,7 +221,11 @@ fun SectionHeader(title: String, amount: Double) {
 }
 
 @Composable
-fun ExpenseItem(expense: Expense, owner: UserProfile?, onEdit: () -> Unit, onDelete: () -> Unit) {
+fun ExpenseItem(    expense: Expense,
+                    owner: UserProfile?,
+                    onEdit: () -> Unit,
+                    onDelete: () -> Unit,
+                    onTogglePaid: () -> Unit) {
     val dateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
     
     Card(
@@ -191,27 +246,69 @@ fun ExpenseItem(expense: Expense, owner: UserProfile?, onEdit: () -> Unit, onDel
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "${when(expense.type) {
-                        ExpenseType.FIXED -> "Fixo"
-                        ExpenseType.DEBIT -> "Débito"
-                        ExpenseType.CREDIT -> "Crédito"
-                    }}${if (owner != null) " • ${owner.name}" else ""} • ${dateFormat.format(Date(expense.date))}",
+                    text = "${expense.category.displayName} • ${
+                        when(expense.type) {
+                            ExpenseType.FIXED -> "Fixo"
+                            ExpenseType.DEBIT -> "Débito"
+                            ExpenseType.CREDIT -> "Crédito"
+                            ExpenseType.PIX -> "Pix"
+                            ExpenseType.CASH -> "Dinheiro"
+                        }
+                    }${if (owner != null) " • ${owner.name}" else ""} • ${
+                        dateFormat.format(Date(expense.date))
+                    }",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
+
                 Text(
                     text = "R$ ${"%.2f".format(expense.amount)}",
                     fontWeight = FontWeight.Bold,
-                    color = if (expense.type == ExpenseType.FIXED) Color(0xFFC62828) else MaterialTheme.colorScheme.primary
+                    color = if (expense.isPaid)
+                        Color(0xFF2E7D32)
+                    else
+                        MaterialTheme.colorScheme.primary
                 )
-                Row {
-                    IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Edit, contentDescription = "Editar", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+
+                if (expense.category == ExpenseCategory.CONTAS) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = expense.isPaid,
+                            onCheckedChange = {
+                                onTogglePaid()
+                            }
+                        )
+
+                        Text(
+                            text = if (expense.isPaid) "Pago" else "Pendente",
+                            fontSize = 12.sp,
+                            color = if (expense.isPaid)
+                                Color(0xFF2E7D32)
+                            else
+                                Color(0xFFC62828)
+                        )
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "Excluir", tint = Color.Gray, modifier = Modifier.size(18.dp))
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+
+                Row {
+                    IconButton(onClick = onEdit) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = null
+                        )
+                    }
+
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = null
+                        )
                     }
                 }
             }

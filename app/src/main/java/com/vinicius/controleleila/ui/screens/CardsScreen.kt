@@ -14,7 +14,7 @@ import com.vinicius.controleleila.data.local.entity.Card
 import com.vinicius.controleleila.data.local.entity.UserProfile
 import com.vinicius.controleleila.ui.FinanceViewModel
 import com.vinicius.controleleila.ui.theme.TextDark
-
+import com.vinicius.controleleila.data.local.entity.CardType
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CardsScreen(viewModel: FinanceViewModel) {
@@ -26,6 +26,9 @@ fun CardsScreen(viewModel: FinanceViewModel) {
     
     val cards by viewModel.cards.collectAsState()
     val profiles by viewModel.userProfiles.collectAsState()
+
+    var selectedCardType by remember { mutableStateOf(CardType.CREDIT) }
+
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         if (profiles.isEmpty()) {
@@ -91,17 +94,32 @@ fun CardsScreen(viewModel: FinanceViewModel) {
                     }
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = selectedCardType == CardType.CREDIT,
+                    onClick = { selectedCardType = CardType.CREDIT },
+                    label = { Text("Crédito") }
+                )
+
+                FilterChip(
+                    selected = selectedCardType == CardType.DEBIT,
+                    onClick = { selectedCardType = CardType.DEBIT },
+                    label = { Text("Débito") }
+                )
+            }
             
             Button(
                 onClick = {
                     val day = paymentDay.toIntOrNull() ?: 1
                     val ownerId = selectedProfile?.id ?: 0L
                     if (name.isNotBlank() && bank.isNotBlank() && ownerId != 0L) {
-                        viewModel.addCard(name, bank, day, ownerId)
-                        name = ""
-                        bank = ""
-                        paymentDay = ""
-                        selectedProfile = null
+                        viewModel.addCard(
+                            name = name,
+                            bank = bank,
+                            paymentDay = day,
+                            ownerId = ownerId,
+                            type = selectedCardType
+                        )
                     }
                 },
                 modifier = Modifier.padding(top = 16.dp).fillMaxWidth(),
@@ -132,7 +150,16 @@ fun CardItem(card: Card, ownerName: String) {
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(text = card.name, fontWeight = FontWeight.Bold, color = TextDark)
-            Text(text = "Banco: ${card.bank} - Dia ${card.paymentDay}", color = TextDark.copy(alpha = 0.6f))
+            Text(
+                text = "Banco: ${card.bank}"
+            )
+
+            Text(
+                text = if (card.type == CardType.CREDIT)
+                    "💳 Crédito"
+                else
+                    "🏦 Débito"
+            )
             Text(text = "Titular: $ownerName", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
     }

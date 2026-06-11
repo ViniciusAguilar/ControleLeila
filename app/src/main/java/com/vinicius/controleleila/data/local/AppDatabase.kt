@@ -11,7 +11,13 @@ import net.sqlcipher.database.SupportFactory
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
 
-@Database(entities = [Card::class, UserProfile::class, Expense::class, Investment::class], version = 9, exportSchema = false)
+@Database(entities = [
+    Card::class,
+    UserProfile::class,
+    Expense::class,
+    Investment::class,
+    Bill::class,
+    BillPayment::class], version = 15, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun financeDao(): FinanceDao
 
