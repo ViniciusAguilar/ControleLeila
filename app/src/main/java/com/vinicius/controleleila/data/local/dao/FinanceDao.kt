@@ -66,4 +66,6 @@ interface FinanceDao {
 
     @Delete
     suspend fun deleteBill(bill: Bill)
+    @Delete
+    suspend fun deleteCard(card: Card)
 }

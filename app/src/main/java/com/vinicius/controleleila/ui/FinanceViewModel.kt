@@ -545,7 +545,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             dao.insertBillPayment(paymentToSave)
         }
     }
-
+    fun deleteCard(card: Card) {
+        viewModelScope.launch {
+            dao.deleteCard(card)
+        }
+    }
     data class UserSummary(
         val userName: String,
         val totalSpent: Double,

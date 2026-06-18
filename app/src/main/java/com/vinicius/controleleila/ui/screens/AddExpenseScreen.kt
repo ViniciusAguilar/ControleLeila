@@ -180,13 +180,18 @@ fun AddExpenseScreen(viewModel: FinanceViewModel, navController: NavController, 
                     FilterChip(
                         selected = selectedType == type,
                         onClick = { selectedType = type },
-                        label = { Text(when(type) {
-                            ExpenseType.FIXED -> "Fixo"
-                            ExpenseType.DEBIT -> "Débito"
-                            ExpenseType.CREDIT -> "Crédito"
-                            ExpenseType.PIX -> "Pix"
-                            ExpenseType.CASH -> "Dinheiro"
-                        }) }
+                        label = {
+                            Text(
+                                text = when(type) {
+                                    ExpenseType.FIXED -> "Fixo"
+                                    ExpenseType.DEBIT -> "Débito"
+                                    ExpenseType.CREDIT -> "Crédito"
+                                    ExpenseType.PIX -> "Pix"
+                                    ExpenseType.CASH -> "Dinheiro"
+                                },
+                                maxLines = 1
+                            )
+                        }
                     )
                 }
             }
